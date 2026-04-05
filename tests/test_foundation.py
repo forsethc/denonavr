@@ -9,7 +9,8 @@ This module covers some basic automated tests of foundation.
 
 import pytest
 
-from denonavr.foundation import AvrCommandError, channel_status_to_str
+from denonavr.const import ALL_ZONES, ZONE2
+from denonavr.foundation import AvrCommandError, DenonAVRDeviceInfo, channel_status_to_str
 from tests.test_helpers import DeviceTestFixture
 
 # pylint: disable=protected-access
@@ -19,13 +20,31 @@ class TestDenonAVRDeviceInfo:
     """Test cases for DenonAVRDeviceInfo."""
 
     @pytest.mark.asyncio
-    async def test_async_power_on_returns_early_when_power_is_on(self):
-        """Test that async_power_on returns early when power is on."""
+    async def test_async_power_on_sends_when_cached_power_on(self):
+        """Power-on is always sent; cached _power can be stale vs. hardware."""
         fixture = DeviceTestFixture(True)
         device = fixture.device_info
         device._power_callback("Main", "PW", "ON")
         await fixture.async_execute(device.async_power_on())
-        fixture.assert_not_called()
+        fixture.assert_called_once()
+
+    def test_power_callback_updates_from_pw_all_zones(self):
+        """PW* telnet uses zone ALL_ZONES; main zone must still update _power."""
+        fixture = DeviceTestFixture(True)
+        device = fixture.device_info
+        device._power = "ON"
+        device._power_callback(ALL_ZONES, "PW", "STANDBY")
+        assert device._power == "STANDBY"
+
+    def test_power_callback_zone2_ignores_all_zones_pw(self):
+        """ALL_ZONES power applies to main only, not Zone2 _power."""
+        fixture = DeviceTestFixture(True)
+        device = DenonAVRDeviceInfo(
+            api=fixture.api, telnet_api=fixture.telnet_api, zone=ZONE2
+        )
+        device._power = "ON"
+        device._power_callback(ALL_ZONES, "PW", "OFF")
+        assert device._power == "ON"
 
     @pytest.mark.asyncio
     async def test_async_power_on_sends_command_when_power_is_off(self):
@@ -37,13 +56,13 @@ class TestDenonAVRDeviceInfo:
         fixture.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_async_power_off_returns_early_when_power_is_off(self):
-        """Test that async_power_off returns early when power is off."""
+    async def test_async_power_off_sends_when_cached_power_off(self):
+        """Power-off is always sent; cached _power can be stale vs. hardware."""
         fixture = DeviceTestFixture(True)
         device = fixture.device_info
         device._power_callback("Main", "PW", "OFF")
         await fixture.async_execute(device.async_power_off())
-        fixture.assert_not_called()
+        fixture.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_async_power_off_sends_command_when_power_is_on(self):

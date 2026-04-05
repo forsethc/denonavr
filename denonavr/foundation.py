@@ -46,6 +46,7 @@ from .const import (
     HDMI_OUTPUT_MAP_REVERSE,
     ILLUMINATION_MAP,
     ILLUMINATION_MAP_REVERSE,
+    ALL_ZONES,
     MAIN_ZONE,
     POWER_STATES,
     SETTINGS_MENU_STATES,
@@ -471,7 +472,9 @@ class DenonAVRDeviceInfo:
 
     def _power_callback(self, zone: str, _event: str, parameter: str) -> None:
         """Handle a power change event."""
-        if self.zone == zone and parameter in POWER_STATES:
+        if (
+            self.zone == zone or (zone == ALL_ZONES and self.zone == MAIN_ZONE)
+        ) and parameter in POWER_STATES:
             self._power = parameter
 
     def _settings_menu_callback(self, _zone: str, event: str, parameter: str) -> None:
@@ -801,6 +804,9 @@ class DenonAVRDeviceInfo:
                 command_power_on="PWON", command_power_standby="PWSTANDBY"
             )
         self.telnet_api.register_callback(power_event, self._power_callback)
+        if self.zone == MAIN_ZONE:
+            # Single-zone models report power via PW* (zone ALL_ZONES); ZM* is multi-zone.
+            self.telnet_api.register_callback("PW", self._power_callback)
 
         self.telnet_api.register_callback("MN", self._settings_menu_callback)
         self.telnet_api.register_callback("DIM", self._dimmer_callback)
@@ -1594,9 +1600,9 @@ class DenonAVRDeviceInfo:
     ##########
 
     async def async_power_on(self) -> None:
-        """Turn on receiver."""
-        if self._power == "ON":
-            return
+        """Turn on receiver via HTTP get command."""
+        # Always send: Telnet/HTTP power-on is idempotent; cached _power can be stale
+        # (e.g. PW* events use zone ALL_ZONES and were ignored before ALL_ZONES handling).
         if self.telnet_available:
             await self.telnet_api.async_send_commands(
                 self.telnet_commands.command_power_on
@@ -1605,9 +1611,8 @@ class DenonAVRDeviceInfo:
             await self.api.async_get_command(self.urls.command_power_on)
 
     async def async_power_off(self) -> None:
-        """Turn off receiver."""
-        if self._power == "OFF":
-            return
+        """Turn off receiver via HTTP get command."""
+        # Always send for the same reasons as async_power_on (symmetric stale cache).
         if self.telnet_available:
             await self.telnet_api.async_send_commands(
                 self.telnet_commands.command_power_standby

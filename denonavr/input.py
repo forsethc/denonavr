@@ -19,6 +19,7 @@ from ftfy import fix_text
 
 from .appcommand import AppCommands
 from .const import (
+    ALL_ZONES,
     ALBUM_COVERS_URL,
     APPCOMMAND_CMD_TEXT,
     AVR,
@@ -217,6 +218,8 @@ class DenonAVRInput(DenonAVRFoundation):
         elif self._device.zone == ZONE3:
             power_event = "Z3"
         self._device.telnet_api.register_callback(power_event, self._power_callback)
+        if self._device.zone == MAIN_ZONE:
+            self._device.telnet_api.register_callback("PW", self._power_callback)
         self._device.telnet_api.register_callback("SI", self._input_callback)
         self._device.telnet_api.register_callback("NSE", self._netaudio_callback)
         self._device.telnet_api.register_callback("TF", self._tuner_callback)
@@ -243,7 +246,9 @@ class DenonAVRInput(DenonAVRFoundation):
 
     def _power_callback(self, zone: str, _event: str, parameter: str) -> None:
         """Handle a power change event."""
-        if self._device.zone != zone:
+        if self._device.zone != zone and not (
+            zone == ALL_ZONES and self._device.zone == MAIN_ZONE
+        ):
             return
 
         if parameter != POWER_ON:
